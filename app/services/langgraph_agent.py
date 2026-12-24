@@ -117,7 +117,8 @@ def extract_claim_details(state: AgentState) -> AgentState:
         "data": result,
     })
 
-    return {**state, "events": events}
+    metadata = {**state.get("metadata", {}), "classification": result}
+    return {**state, "events": events, "metadata": metadata}
 
 
 def verify_claim(state: AgentState) -> AgentState:
@@ -133,7 +134,8 @@ def verify_claim(state: AgentState) -> AgentState:
         "data": result,
     })
 
-    return {**state, "events": events}
+    metadata = {**state.get("metadata", {}), "verification": result}
+    return {**state, "events": events, "metadata": metadata}
 
 
 def score_claim(state: AgentState) -> AgentState:
@@ -183,10 +185,32 @@ def llm_narrative_analysis(state: AgentState) -> AgentState:
     return {**state, "events": events}
 
 
+def _review_concerns(state: AgentState) -> list[str]:
+    """List failed checks that rule out approval without human review."""
+    metadata = state.get("metadata", {})
+    concerns = []
+
+    verification = metadata["verification"]
+    if not verification["verified"]:
+        concerns.append(verification["reason"])
+
+    # Only high-risk text counts: low-risk categories overlap (e.g. "screen not working")
+    detected = ClaimCategory[metadata["classification"]["category"].upper()]
+    claimed = _claim_from_data(state["claim_data"], state["claim_id"]).category
+    high_risk = [c.lower() for c in settings.scoring.high_risk_categories]
+    if detected != claimed and detected.value in high_risk:
+        concerns.append(
+            f"Description suggests '{detected.value}' but claim category is '{claimed.value}'"
+        )
+
+    return concerns
+
+
 def make_decision(state: AgentState) -> AgentState:
-    """Make the final decision based on risk score and analysis."""
+    """Make the final decision based on risk score, verification and category checks."""
     risk_score = state.get("risk_score", 0.0)
     events = state.get("events", [])
+    concerns = _review_concerns(state)
 
     # Decision logic (thresholds sourced from settings, matching the scoring engine)
     if risk_score >= settings.scoring.high_risk_threshold:
@@ -195,9 +219,15 @@ def make_decision(state: AgentState) -> AgentState:
     elif risk_score >= settings.scoring.medium_risk_threshold:
         decision = "review"
         reason = f"Medium risk score ({risk_score}) requires human review"
+    elif concerns:
+        decision = "review"
+        reason = f"Low risk score ({risk_score}) but needs human review"
     else:
         decision = "approve"
         reason = f"Low risk score ({risk_score}) - standard approval"
+
+    if concerns:
+        reason += f": {'; '.join(concerns)}"
 
     events.append({
         "step": "make_decision",

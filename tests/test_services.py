@@ -140,7 +140,7 @@ class TestClaimService:
 
 
 class TestAgentProcessing:
-    """Tests for the LangGraph agent fallback path (agent disabled by default)."""
+    """Tests for claim processing through the LangGraph workflow."""
 
     def test_process_claim_disabled_fallback(self, make_claim):
         claim = make_claim("WC-AGENT-001")
@@ -173,3 +173,44 @@ class TestAgentProcessing:
         result = process_claim(claim.model_dump(mode="json"))
 
         assert result["decision"] == "approve"
+
+    @pytest.mark.parametrize("serial", ["", "   "])
+    def test_missing_serial_sends_low_score_to_review(self, make_claim, serial):
+        claim = make_claim("WC-AGENT-004", amount=100.0, product_serial=serial)
+        result = process_claim(claim.model_dump(mode="json"))
+
+        assert result["risk_level"] == "low"
+        assert result["decision"] == "review"
+        assert "Serial number missing" in result["reason"]
+
+    @pytest.mark.parametrize(
+        ("category", "description", "decision"),
+        [
+            (ClaimCategory.DEFECTIVE, "My phone was stolen", "review"),
+            (ClaimCategory.SCREEN_ISSUE, "I dropped it", "review"),
+            # Text agrees with the chosen category
+            (ClaimCategory.LOST_OR_STOLEN, "My phone was stolen", "approve"),
+            # Overlapping low-risk categories are not a contradiction
+            (ClaimCategory.SCREEN_ISSUE, "Screen not working", "approve"),
+        ],
+    )
+    def test_category_mismatch_routing(self, make_claim, category, description, decision):
+        claim = make_claim(
+            "WC-AGENT-005", amount=100.0, category=category, description=description
+        )
+        result = process_claim(claim.model_dump(mode="json"))
+
+        assert result["risk_level"] == "low"
+        assert result["decision"] == decision
+
+    def test_failed_checks_do_not_downgrade_escalation(self, make_claim):
+        claim = make_claim(
+            "WC-AGENT-006",
+            amount=5000.0,
+            product_serial="",
+            description="stolen urgent cash refund",
+            prior_claims=5,
+        )
+        result = process_claim(claim.model_dump(mode="json"))
+
+        assert result["decision"] == "escalate"

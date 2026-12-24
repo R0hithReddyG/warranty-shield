@@ -2,15 +2,9 @@
 
 Explainable warranty-claim risk triage app with LangGraph integration.
 
-[![Live Demo](https://img.shields.io/badge/🛡️-Live%20Demo-4B7BEC?style=for-the-badge)](https://<your-app-slug>.streamlit.app)
-[![CI](https://github.com/R0hithReddyG/warranty-shield/actions/workflows/ci.yml/badge.svg)](https://github.com/R0hithReddyG/warranty-shield/actions)
-
-> **👆 Replace `<your-app-slug>` in the badge above with your Streamlit Cloud app slug after deploying — see [DEPLOY.md](DEPLOY.md) for the 5-minute guide.**
-
 Warranty Shield helps warranty teams triage incoming claims by computing an
 explainable risk score for every claim, surfacing red flags, and routing
-high-risk claims to human review — with an optional agentic workflow built on
-LangGraph.
+high-risk claims to human review — with an optional workflow built on LangGraph.
 
 ## Features
 
@@ -22,13 +16,17 @@ LangGraph.
   - Early-claim windows (urgent ≤ 14 days, watch ≤ 30 days after purchase)
   - Red-flag keyword detection in the narrative (lost, stolen, urgent, cash, refund, no receipt, discarded)
   - Missing serial-number penalty
-- **Streamlit UI** — submit claims, review a filterable claim table, inspect
-  score breakdowns, and act (approve / reject / escalate).
-- **LangGraph agent workflow** (optional) — classify → verify → score →
-  narrative analysis → decision. Falls back to the scoring engine when
+- **Streamlit UI** — submit claims, filter the claim list by risk level, status
+  or score, and inspect score breakdowns and the workflow's event log. Claims
+  are kept in memory for the current session.
+- **LangGraph workflow** (optional) — classify → verify → score →
+  narrative analysis → decision. A missing serial number, or a description
+  that suggests a higher-risk category than the one chosen, sends an otherwise
+  low-risk claim to review. Narrative analysis is a placeholder for a future LLM
+  call and does not affect the decision. Falls back to the scoring engine when
   disabled.
-- **Configurable business rules** — all thresholds live in `config.yaml` and
-  are validated with Pydantic settings.
+- **Configurable business rules** — thresholds are typed, validated Pydantic
+  settings that environment variables can override.
 
 ## Quick start
 
@@ -78,18 +76,21 @@ mypy app
 
 ## Configuration
 
-Business rules and thresholds are centralized in `config.yaml`:
+Defaults live in `app/config/__init__.py`, grouped into sections:
 
 | Section | Purpose |
 | --- | --- |
 | `scoring` | Risk thresholds, early-claim windows, red-flag keywords, penalties |
-| `database` | SQLite database path and connection options |
 | `ui` | Streamlit page settings |
-| `demo` | Demo-data seeding behaviour |
-| `langgraph` | Enable/disable the agentic workflow and its model |
+| `langgraph` | Enable/disable the workflow |
 
-Environment variables (see `.env.example`) override defaults via
-`pydantic-settings` (`.env` support included).
+Override a section with a JSON environment variable, or the same line in `.env`.
+Fields you leave out keep their defaults:
+
+```bash
+SCORING={"high_risk_threshold": 80}
+LANGGRAPH={"enabled": false}
+```
 
 ## Project structure
 
@@ -102,8 +103,6 @@ app/
 ├── utils/         # Logging, formatting, and helper utilities
 └── main.py        # Streamlit entry point
 tests/             # pytest suite
-scripts/           # Helper scripts
-data/              # SQLite database location
 ```
 
 ## License
